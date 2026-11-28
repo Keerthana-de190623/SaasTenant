@@ -26,7 +26,10 @@ Use two browser profiles/windows to see both dashboards at the same time.
 3. **Sign in as Globex in another window.** None of Acme's projects appear.
 4. **Copy a Globex project id and request it with an Acme token.** The API returns `404`, not `403`, so resource existence is not leaked.
 5. **Try an Acme token against Globex delete.** Also `404`; the authorization filter and query filter both fail closed.
-6. **Role check.** Both demo users are `TenantAdmin`; members can be created in tests and can read/create/update but receive `403` on delete.
+6. **Role check.** Both demo users are `TenantAdmin`; members can be created in tests and can read/create/update but receive `403` on delete or audit access.
+7. **Edit in two tabs.** Open the same project in two tabs; the second save returns `409` instead of silently overwriting the first (optimistic concurrency via `If-Match` + `rowVersion`).
+8. **Sign out and back in.** Signing out revokes the refresh family server-side; the dashboard's refresh-on-401 path restores a session from the httpOnly cookie after a page reload.
+9. **Open the Audit log.** Tenant admins see create/update/delete events for their workspace only, scoped by EF query filter and admin policy.
 
 Expected script output includes:
 
@@ -60,12 +63,15 @@ The 2026 SaaS conversation has moved beyond "we have multi-tenancy" toward **pro
 | "Works on my machine" isolation tests | InMemory/SQLite, which cannot prove SQL Server filter/index behaviour | Integration tests run against real SQL Server LocalDB (`SaasTenant_Tests`) |
 | Role creep | UI-only hiding | Named `TenantAdminOnly` policy on the server plus matching UI behaviour |
 | Cheap attacks | No headers, no body limits, no filter | Request firewall, security headers, rate limiting, malformed-JSON `400`, oversized-body `413` |
+| Stolen sessions | Long-lived token in localStorage, no revocation | Hash-only rotating refresh cookie, reuse detection, server logout, CSRF header |
+| Lost updates | Last writer silently wins | `rowversion` + quoted `If-Match`; stale writes return `409` |
+| Compliance questions | "Who changed it?" has no answer | Tenant-scoped audit rows committed in the same transaction as project writes |
 | Vendor lock-in | Closed platform, opaque behaviour | Full source, plain SQL Server, documented setup, no proprietary runtime |
 | Hiring signal | "I followed a tutorial" | Architecture story, failure-mode tests, migration history, CI, attack simulations |
 
 ## Honest limits
 
-This is an MVP, not a hyperscaler platform. It intentionally does **not** yet include per-tenant databases, SSO/SAML, billing, audit trails, blob storage isolation, or a production WAF. The shared-database model is the cost-efficient default; the documented upgrade path for a high-compliance tenant is to move that tenant to a dedicated database without changing the domain model. Those tradeoffs are called out in `docs/architecture.md`.
+This is an MVP, not a hyperscaler platform. It intentionally does **not** yet include per-tenant databases, SSO/SAML, billing, blob storage isolation, soft delete, or a production WAF. The shared-database model is the cost-efficient default; the documented upgrade path for a high-compliance tenant is to move that tenant to a dedicated database without changing the domain model. Those tradeoffs are called out in `docs/architecture.md`.
 
 ## Further reading on the 2026 direction
 

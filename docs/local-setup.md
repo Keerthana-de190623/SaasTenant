@@ -40,6 +40,12 @@ Connection string can be overridden the same way:
 dotnet user-secrets set "ConnectionStrings:Default" "Server=...;Database=SaasTenant;..." --project src/SaasTenant.Api
 ```
 
+For a deployed instance, also force secure refresh cookies (loopback dev is intentionally exempt so the Vite HTTP proxy works):
+
+```powershell
+dotnet user-secrets set "RefreshTokens:ForceSecureCookie" "true" --project src/SaasTenant.Api
+```
+
 ## Frontend
 
 ```powershell

@@ -9,13 +9,18 @@ function Invoke-Api {
     [string] $Method,
     [string] $Path,
     [object] $Body,
-    [string] $Token
+    [string] $Token,
+    [string] $IfMatch
   )
 
   $argsList = @('-4', '-sS', '-X', $Method, "$BaseUrl$Path", '-w', "`n%{http_code}")
 
   if ($Token) {
     $argsList += @('-H', "Authorization: Bearer $Token")
+  }
+
+  if ($IfMatch) {
+    $argsList += @('-H', "If-Match: `"$IfMatch`"")
   }
 
   $tempFile = $null
@@ -144,7 +149,7 @@ $foreignId = $globexProjects.items[0].id
 $foreignRead = Invoke-Api 'GET' "/api/projects/$foreignId" -Token $acme.accessToken
 Write-Host "  Acme token reads Globex project id  -> $($foreignRead.Status) (expect 404)"
 
-$foreignDelete = Invoke-Api 'DELETE' "/api/projects/$foreignId" -Token $acme.accessToken
+$foreignDelete = Invoke-Api 'DELETE' "/api/projects/$foreignId" -Token $acme.accessToken -IfMatch $globexProjects.items[0].rowVersion
 Write-Host "  Acme token deletes Globex project id -> $($foreignDelete.Status) (expect 404)"
 
 $anonymous = Invoke-Api 'GET' '/api/projects'

@@ -20,9 +20,21 @@ public sealed record ProjectDto(
     string? Description,
     string Status,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? UpdatedAtUtc);
+    DateTimeOffset? UpdatedAtUtc,
+    string RowVersion);
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
+
+public sealed record AuditLogDto(
+    Guid Id,
+    Guid ActorUserId,
+    string ActorEmail,
+    string Action,
+    string EntityType,
+    string EntityId,
+    string? CorrelationId,
+    string? IpAddress,
+    DateTimeOffset CreatedAtUtc);
 
 public static class ProjectMapper
 {
@@ -33,5 +45,6 @@ public static class ProjectMapper
         project.Description,
         project.Status.ToString(),
         project.CreatedAtUtc,
-        project.UpdatedAtUtc);
+        project.UpdatedAtUtc,
+        Convert.ToBase64String(project.RowVersion));
 }

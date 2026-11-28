@@ -1,12 +1,12 @@
-import { Outlet, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../features/auth/AuthProvider'
 
 export function Layout() {
   const { auth, logout } = useAuth()
   const navigate = useNavigate()
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    await logout()
     navigate('/login', { replace: true })
   }
 
@@ -21,6 +21,23 @@ export function Layout() {
               <p className="text-xs text-slate-500">{auth?.tenant.name ?? 'Workspace'}</p>
             </div>
           </div>
+          <nav className="ml-6 hidden items-center gap-4 text-sm font-medium sm:flex">
+            <NavLink
+              to="/"
+              end
+              className={({ isActive }) => isActive ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'}
+            >
+              Projects
+            </NavLink>
+            {auth?.user.isTenantAdmin && (
+              <NavLink
+                to="/audit"
+                className={({ isActive }) => isActive ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'}
+              >
+                Audit log
+              </NavLink>
+            )}
+          </nav>
           <div className="flex items-center gap-4">
             <div className="hidden text-right sm:block">
               <div className="flex items-center justify-end gap-2">
@@ -35,7 +52,7 @@ export function Layout() {
             </div>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
             >
               Sign out

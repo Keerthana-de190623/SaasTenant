@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using SaasTenant.Api.Audit;
 using SaasTenant.Api.Auth;
 using SaasTenant.Api.Middleware;
 using SaasTenant.Api.Options;
@@ -24,9 +25,13 @@ public static class DependencyInjection
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<FirewallOptions>(configuration.GetSection(FirewallOptions.SectionName));
+        services.Configure<RefreshTokenOptions>(configuration.GetSection(RefreshTokenOptions.SectionName));
 
+        services.AddHttpContextAccessor();
         services.AddScoped<IPasswordService, PasswordService>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<IRefreshTokenService, RefreshTokenService>();
+        services.AddScoped<IAuditService, AuditService>();
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
 
@@ -66,7 +71,8 @@ public static class DependencyInjection
             options.AddPolicy("Web", policy => policy
                 .WithOrigins(origins)
                 .AllowAnyHeader()
-                .AllowAnyMethod()));
+                .AllowAnyMethod()
+                .AllowCredentials()));
 
         services.AddRateLimiter(options =>
         {

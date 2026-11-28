@@ -14,6 +14,8 @@ public sealed class AppDbContext : DbContext
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<ApplicationUser> Users => Set<ApplicationUser>();
     public DbSet<Project> Projects => Set<Project>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -25,5 +27,9 @@ public sealed class AppDbContext : DbContext
             .HasQueryFilter(p => p.TenantId == _tenant.CurrentTenantId);
         modelBuilder.Entity<ApplicationUser>()
             .HasQueryFilter(u => u.TenantId == _tenant.CurrentTenantId);
+        modelBuilder.Entity<RefreshToken>()
+            .HasQueryFilter(t => t.TenantId == _tenant.CurrentTenantId);
+        modelBuilder.Entity<AuditLog>()
+            .HasQueryFilter(a => a.TenantId == _tenant.CurrentTenantId);
     }
 }

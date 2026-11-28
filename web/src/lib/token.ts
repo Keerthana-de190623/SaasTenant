@@ -1,14 +1,17 @@
-const STORAGE_KEY = 'saastenant.access-token'
+// The access token is kept only in memory. XSS cannot read an httpOnly cookie,
+// but anything in sessionStorage would be readable by injected script, so the
+// refresh cookie is the only durable credential and this store is per page load.
+let accessToken: string | null = null
 
 export const tokenStore = {
   get(): string | null {
-    return sessionStorage.getItem(STORAGE_KEY)
+    return accessToken
   },
   set(token: string): void {
-    sessionStorage.setItem(STORAGE_KEY, token)
+    accessToken = token
   },
   clear(): void {
-    sessionStorage.removeItem(STORAGE_KEY)
+    accessToken = null
   },
 }
 

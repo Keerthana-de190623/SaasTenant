@@ -11,15 +11,23 @@ This is the standard cost-efficient SaaS model for an MVP: one database, one set
 ```
 Tenant (1) ──< (N) ApplicationUser
 Tenant (1) ──< (N) Project
+Tenant (1) ──< (N) RefreshToken
+Tenant (1) ──< (N) AuditLog
 
 Tenant:       Id, Name, Slug (unique), IsActive, CreatedAtUtc
 User:         Id, TenantId, Email, NormalizedEmail (globally unique),
               PasswordHash, DisplayName, IsTenantAdmin, CreatedAtUtc
 Project:      Id, TenantId, Name, Description, Status,
-              CreatedAtUtc, UpdatedAtUtc      [unique: TenantId + Name]
+              CreatedAtUtc, UpdatedAtUtc, RowVersion
+              [unique: TenantId + Name]
+RefreshToken: Id, TenantId, UserId, TokenHash (unique), FamilyId,
+              CreatedAtUtc, ExpiresAtUtc, RevokedAtUtc,
+              ReplacedByTokenId, CreatedByIp
+AuditLog:     Id, TenantId, ActorUserId, ActorEmail, Action,
+              EntityType, EntityId, CorrelationId, IpAddress, CreatedAtUtc
 ```
 
-`ApplicationUser` and `Project` implement `ITenantScoped`. `Tenant` itself is not tenant-filtered because registration must create it before a tenant context exists.
+`ApplicationUser`, `Project`, `RefreshToken` and `AuditLog` implement `ITenantScoped`. `Tenant` itself is not tenant-filtered because registration must create it before a tenant context exists.
 
 Email is globally unique for the MVP. This makes login simple (email → user → tenant) and avoids a custom Identity user store. If users must belong to multiple tenants or reuse an email across tenants, change the unique index to `(TenantId, NormalizedEmail)` and add a tenant-selection step to login.
 
@@ -36,6 +44,8 @@ In `AppDbContext.OnModelCreating`:
 ```csharp
 modelBuilder.Entity<Project>().HasQueryFilter(p => p.TenantId == _tenant.CurrentTenantId);
 modelBuilder.Entity<ApplicationUser>().HasQueryFilter(u => u.TenantId == _tenant.CurrentTenantId);
+modelBuilder.Entity<RefreshToken>().HasQueryFilter(t => t.TenantId == _tenant.CurrentTenantId);
+modelBuilder.Entity<AuditLog>().HasQueryFilter(a => a.TenantId == _tenant.CurrentTenantId);
 ```
 
 The filter value comes from the scoped context instance, so it is resolved per request. Cross-tenant queries are possible only via explicit `IgnoreQueryFilters()`, which is used deliberately in login/registration uniqueness checks.
@@ -61,8 +71,8 @@ Registration is the one anonymous flow that writes tenant-scoped data:
 1. Begin an EF execution-strategy transaction (SQL Server retrying strategy requires this).
 2. Insert `Tenant`.
 3. Set the scoped tenant context to the new tenant id.
-4. Insert the admin `ApplicationUser`.
-5. Commit; issue a JWT.
+4. Insert the admin `ApplicationUser` and its hashed `RefreshToken`.
+5. Commit; issue a JWT and set the refresh cookie.
 
 If any step fails, neither the tenant nor the user is persisted.
 
@@ -71,12 +81,29 @@ If any step fails, neither the tenant nor the user is persisted.
 - Passwords are hashed with PBKDF2 via `IPasswordHasher<T>` from Identity core (no Identity EF store).
 - JWT is HMAC-SHA256, issuer/audience/lifetime validated, with a stable `kid` for key lookup.
 - Claims: `sub`, `tenant_id`, `email`, `name`, `role`, `jti`.
-- Roles: `TenantAdmin` (created at registration) and `Member`. The named policy `TenantAdminOnly` is applied to `DELETE /api/projects/{id}`; other project endpoints require only an authenticated tenant member. The dashboard hides the Delete action for non-admins, but enforcement lives on the server.
-- Access token lifetime: 60 minutes. Refresh tokens are a documented follow-up.
+- Roles: `TenantAdmin` (created at registration) and `Member`. The named policy `TenantAdminOnly` is applied to `DELETE /api/projects/{id}` and `GET /api/audit`; other project endpoints require only an authenticated tenant member. The dashboard hides admin-only actions, but enforcement lives on the server.
+- Access token lifetime: 60 minutes. The access token is held in memory by the browser; the refresh token lives in an httpOnly, `SameSite=Strict` cookie scoped to `/api/auth`.
+
+### Refresh rotation
+
+Only the SHA-256 hash of a refresh token is stored. Each token belongs to a `FamilyId`:
+
+1. `/api/auth/refresh` requires the cookie plus a custom `X-Requested-With` header (CSRF defence).
+2. The active token is conditionally marked revoked in a transaction and a successor is issued.
+3. If a revoked token is replayed, reuse is assumed and the entire family is revoked.
+4. `/api/auth/logout` revokes the whole family so stolen successors also die.
+
+Because refresh/logout have no JWT, the service looks up tokens with `IgnoreQueryFilters()` and then sets the ambient tenant from the stored token before any write, so the write interceptor still validates the tenant.
+
+### Optimistic concurrency and audit
+
+`Projects.RowVersion` is a SQL Server `rowversion`. All `GET` responses include it as `rowVersion` and an `ETag`; `PUT`/`DELETE` require a matching quoted `If-Match`, set it as the EF original value, and translate `DbUpdateConcurrencyException` into `409`.
+
+`IAuditService.Record()` adds an `AuditLog` row to the same change tracker as the project mutation, so the event and the data commit in one transaction. The tenant comes from `ITenantContext`; actor, correlation id and IP come from `IHttpContextAccessor`.
 
 ## Error handling
 
-`AddProblemDetails()` + `UseExceptionHandler()` produce RFC 7807 responses. Validation uses DataAnnotations and returns `Results.ValidationProblem`. Cross-tenant lookups intentionally return `404`.
+`AddProblemDetails()` + `UseExceptionHandler()` produce RFC 7807 responses. Validation uses DataAnnotations and returns `Results.ValidationProblem`. Cross-tenant lookups intentionally return `404`; stale writes return `409`.
 
 ## Testing strategy
 

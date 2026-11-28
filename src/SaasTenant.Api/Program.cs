@@ -33,6 +33,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "Healthy" }))
 
 app.MapAuthEndpoints();
 app.MapProjectEndpoints();
+app.MapAuditEndpoints();
 
 app.MapOpenApi();
 app.MapScalarApiReference();

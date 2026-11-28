@@ -1,11 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { queryClient } from '../../app/queryClient'
-import { api, UNAUTHORIZED_EVENT } from '../../lib/apiClient'
-import { decodeJwt, tokenStore } from '../../lib/token'
+import { api, AUTH_UPDATED_EVENT, UNAUTHORIZED_EVENT } from '../../lib/apiClient'
+import { tokenStore } from '../../lib/token'
 import type {
   AuthResponse,
-  CurrentUserResponse,
   LoginPayload,
   RegisterPayload,
 } from '../../lib/types'
@@ -15,24 +14,10 @@ type AuthContextValue = {
   isLoading: boolean
   login: (payload: LoginPayload) => Promise<void>
   register: (payload: RegisterPayload) => Promise<void>
-  logout: () => void
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
-
-function authFromToken(token: string, current: CurrentUserResponse): AuthResponse {
-  const claims = decodeJwt(token)
-  const expiresAt = typeof claims.exp === 'number'
-    ? new Date(claims.exp * 1000).toISOString()
-    : new Date().toISOString()
-
-  return {
-    accessToken: token,
-    expiresAt,
-    tenant: current.tenant,
-    user: current.user,
-  }
-}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [auth, setAuth] = useState<AuthResponse | null>(null)
@@ -44,31 +29,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear()
       setAuth(null)
     }
+    const handleUpdated = (event: Event) => {
+      const session = (event as CustomEvent<AuthResponse>).detail
+      if (session?.accessToken) setAuth(session)
+    }
+
     window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
+    window.addEventListener(AUTH_UPDATED_EVENT, handleUpdated)
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
+      window.removeEventListener(AUTH_UPDATED_EVENT, handleUpdated)
+    }
   }, [])
 
   useEffect(() => {
     let active = true
 
     async function restoreSession() {
-      const token = tokenStore.get()
-      if (!token) {
-        setIsLoading(false)
-        return
-      }
-
+      // The refresh cookie is httpOnly, so the browser sends it automatically.
+      // The access token itself is never persisted in browser storage.
       try {
-        const current = await api.get<CurrentUserResponse>('/auth/me')
-        if (active) {
-          setAuth(authFromToken(token, current))
-        }
+        const session = await api.refresh()
+        if (active) setAuth(session)
       } catch {
-        tokenStore.clear()
+        // No active session (or the family was revoked); start anonymous.
       } finally {
-        if (active) {
-          setIsLoading(false)
-        }
+        if (active) setIsLoading(false)
       }
     }
 
@@ -90,10 +76,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuth(result)
   }, [])
 
-  const logout = useCallback(() => {
-    tokenStore.clear()
-    queryClient.clear()
-    setAuth(null)
+  const logout = useCallback(async () => {
+    try {
+      await api.logout()
+    } catch {
+      // Always clear local session state, even if the network call fails.
+    } finally {
+      tokenStore.clear()
+      queryClient.clear()
+      setAuth(null)
+    }
   }, [])
 
   const value = useMemo<AuthContextValue>(

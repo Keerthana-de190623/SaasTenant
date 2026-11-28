@@ -53,7 +53,7 @@ export function ProjectsPage() {
       if (modal?.mode !== 'edit') {
         return Promise.reject(new Error('No project selected for editing.'))
       }
-      return updateProject(modal.project.id, payload)
+      return updateProject(modal.project.id, payload, modal.project.rowVersion)
     },
     onSuccess: async () => {
       await invalidateProjects()
@@ -62,7 +62,7 @@ export function ProjectsPage() {
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteProject(id),
+    mutationFn: (project: Project) => deleteProject(project.id, project.rowVersion),
     onSuccess: async () => {
       await invalidateProjects()
     },
@@ -97,7 +97,7 @@ export function ProjectsPage() {
       return
     }
     setActionError(null)
-    deleteMutation.mutate(project.id, {
+    deleteMutation.mutate(project, {
       onError: (error) => setActionError(messageOf(error)),
     })
   }

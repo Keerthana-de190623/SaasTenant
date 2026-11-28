@@ -6,6 +6,7 @@ import { AuthProvider } from './features/auth/AuthProvider'
 import { LoginPage } from './features/auth/LoginPage'
 import { RegisterPage } from './features/auth/RegisterPage'
 import { RequireAuth } from './features/auth/RequireAuth'
+import { AuditPage } from './features/audit/AuditPage'
 import { ProjectsPage } from './features/projects/ProjectsPage'
 
 export function App() {
@@ -19,6 +20,7 @@ export function App() {
             <Route element={<RequireAuth />}>
               <Route element={<Layout />}>
                 <Route path="/" element={<ProjectsPage />} />
+                <Route path="/audit" element={<AuditPage />} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

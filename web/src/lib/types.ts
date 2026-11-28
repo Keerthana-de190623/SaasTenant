@@ -34,6 +34,19 @@ export type Project = {
   status: ProjectStatus
   createdAtUtc: string
   updatedAtUtc: string | null
+  rowVersion: string
+}
+
+export type AuditLog = {
+  id: string
+  actorUserId: string
+  actorEmail: string
+  action: string
+  entityType: string
+  entityId: string
+  correlationId: string | null
+  ipAddress: string | null
+  createdAtUtc: string
 }
 
 export type PagedResult<T> = {

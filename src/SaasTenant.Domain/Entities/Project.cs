@@ -13,5 +13,11 @@ public sealed class Project : ITenantScoped
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? UpdatedAtUtc { get; set; }
 
+    /// <summary>
+    /// SQL Server rowversion used for optimistic concurrency. EF maps this as
+    /// a database-generated 8-byte token; clients echo it in If-Match.
+    /// </summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
     public Tenant Tenant { get; set; } = default!;
 }

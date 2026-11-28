@@ -22,8 +22,10 @@ Organizations self-register, receive an isolated workspace, and manage tenant-sc
 
 - Tenant self-registration with a tenant admin account in a single atomic transaction.
 - Email/password login returning a JWT carrying `sub`, `tenant_id`, `email`, and `role`.
-- Tenant-scoped `Project` CRUD with pagination and search.
-- Role-based authorization: members can read/create/update projects; only tenant admins can delete them.
+- Tenant-scoped `Project` CRUD with pagination, search, and `If-Match` optimistic concurrency.
+- Role-based authorization: members can read/create/update projects; only tenant admins can delete them and view audit history.
+- Rotating refresh tokens stored only as SHA-256 hashes in an httpOnly/Strict cookie, with family reuse detection and server-side logout.
+- Tenant-scoped audit trail written in the same transaction as project changes.
 - Defense-in-depth tenant isolation (see below).
 - RFC 7807 `ProblemDetails` errors, CORS, rate limiting on auth endpoints, OpenAPI/Scalar docs.
 - React dashboard with protected routes and a typed API client.
@@ -33,7 +35,7 @@ Organizations self-register, receive an isolated workspace, and manage tenant-sc
 All tenants share one database and one set of tables. Isolation is enforced in four independent layers:
 
 1. **JWT claim → ambient tenant context.** `TenantResolutionMiddleware` reads `tenant_id` from the validated token and sets a scoped `ITenantContext` before the endpoint runs.
-2. **EF Core global query filters.** Every tenant-scoped entity (`Project`, `ApplicationUser`) has `TenantId == currentTenantId`, so every query is scoped automatically. No tenant id appears in URLs.
+2. **EF Core global query filters.** Every tenant-scoped entity (`Project`, `ApplicationUser`, `RefreshToken`, `AuditLog`) has `TenantId == currentTenantId`, so every query is scoped automatically. No tenant id appears in URLs.
 3. **SaveChanges interceptor.** New tenant-scoped rows are stamped with the current tenant id; any modified/deleted row with a mismatched `TenantId` is rejected.
 4. **Fail closed.** An empty tenant context means no rows are visible and writes throw. Anonymous endpoints (register/login/health) are explicitly allowlisted.
 
@@ -103,6 +105,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\attack-simulation.ps1
 
 - `ConnectionStrings:Default` — SQL Server connection string (LocalDB by default).
 - `Jwt:Issuer`, `Jwt:Audience`, `Jwt:SigningKey`, `Jwt:AccessTokenMinutes`.
+- `RefreshTokens:CookieName`, `RefreshTokens:Days`, `RefreshTokens:ForceSecureCookie`, `RefreshTokens:CsrfHeaderName/Value` — session cookie settings. Set `ForceSecureCookie` to `true` behind TLS in production.
 - `Cors:AllowedOrigins` — frontend origin(s).
 - `Firewall:MaxRequestBodySizeBytes`, `Firewall:DeniedIpRanges`, `Firewall:AllowedIpRanges` — request firewall settings.
 
@@ -118,13 +121,16 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/api/auth/register` | anonymous | Create tenant + admin, returns JWT |
-| POST | `/api/auth/login` | anonymous | Authenticate, returns JWT |
+| POST | `/api/auth/login` | anonymous | Authenticate, returns JWT + refresh cookie |
+| POST | `/api/auth/refresh` | refresh cookie + CSRF header | Rotate session, return a new JWT |
+| POST | `/api/auth/logout` | refresh cookie + CSRF header | Revoke the token family |
 | GET | `/api/auth/me` | Bearer | Current user and tenant |
 | GET | `/api/projects?page=1&pageSize=20&search=` | Bearer | Tenant-scoped paged list |
-| GET | `/api/projects/{id}` | Bearer | Get one project (tenant-scoped) |
+| GET | `/api/projects/{id}` | Bearer | Get one project (includes `rowVersion`/ETag) |
 | POST | `/api/projects` | Bearer | Create project |
-| PUT | `/api/projects/{id}` | Bearer | Update project |
-| DELETE | `/api/projects/{id}` | Bearer + TenantAdmin | Delete project |
+| PUT | `/api/projects/{id}` | Bearer + `If-Match` | Update project; stale version → `409` |
+| DELETE | `/api/projects/{id}` | Bearer + TenantAdmin + `If-Match` | Delete project; stale version → `409` |
+| GET | `/api/audit?page=1&pageSize=50` | Bearer + TenantAdmin | Tenant-scoped audit trail |
 | GET | `/health` | anonymous | Health check |
 
 ## Verification of isolation
@@ -136,11 +142,13 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 | Check | Result |
 |---|---|
 | `dotnet build SaasTenant.slnx` | 0 warnings, 0 errors |
-| `dotnet test SaasTenant.slnx` | 19 passed, 0 failed |
+| `dotnet test SaasTenant.slnx` | 23 passed, 0 failed |
 | `npm run build` (web) | passed |
-| `npm test` (web) | 7 passed, 0 failed |
-| Live two-tenant API check | 16/16 checks passed (cross-tenant read/update/delete → `404`) |
-| Live attack simulation | 8/8 probes passed plus 23 rate-limit `429`s |
+| `npm test` (web) | 9 passed, 0 failed |
+| Live two-tenant API check | passed (cross-tenant read/update/delete → `404`) |
+| Live attack simulation | 8/8 probes passed plus rate-limit `429`s |
+| Live refresh/CSRF/audit check | `200` refresh, `200` audit list, `403` without CSRF header |
+| Live concurrency probe | first update `200`, stale update `409`, stale delete `409` |
 | Vite `/api` proxy → HTTPS API | GET + POST verified |
 
 ## Resume highlights
@@ -149,9 +157,12 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 - Built JWT authentication with atomic tenant registration, PBKDF2 password hashing, and fail-closed tenant resolution middleware.
 - Implemented tenant-scoped REST CRUD with ProblemDetails errors, pagination, validation, rate limiting, named authorization policies, and OpenAPI/Scalar documentation.
 - Created a React + TypeScript dashboard with protected routes, TanStack Query, and centralized 401 handling.
-- Wrote xUnit integration tests against real SQL Server proving tenant isolation for reads and writes, plus Vitest tests for the typed frontend API client.
+- Implemented rotating httpOnly refresh sessions with hash-only storage, family reuse detection, CSRF protection, and server-side logout.
+- Added SQL Server `rowversion` optimistic concurrency with `If-Match`/ETag and `409` conflict handling.
+- Built a tenant-scoped audit trail committed atomically with project writes and exposed only to tenant admins.
+- Wrote xUnit integration tests against real SQL Server proving tenant isolation, refresh reuse detection, concurrency conflicts, and audit isolation, plus Vitest tests for in-memory tokens and refresh-on-401.
 - Managed EF Core Code First migrations and GitHub Actions CI.
 
 ## Scope / non-goals
 
-Not included in this MVP: billing, invitations/user management UI, role management beyond `TenantAdmin`, refresh-token rotation, per-tenant databases, audit logging, and tenant offboarding.
+Not included in this MVP: billing, invitations/user management UI, role management beyond `TenantAdmin`, per-tenant databases, soft delete, and tenant offboarding.

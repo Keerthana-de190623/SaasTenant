@@ -55,7 +55,7 @@ Every response, including error responses, gets:
 
 Two fixed-window policies are registered:
 
-- `auth`: 100 requests/minute on register/login (`auth` policy).
+- `auth`: 100 requests/minute on register/login/refresh/logout (`auth` policy).
 - `api`: 300 requests/minute per client IP on authenticated API groups.
 
 Rejections are `429` ProblemDetails, not bare status codes.
@@ -65,10 +65,20 @@ Rejections are `429` ProblemDetails, not bare status codes.
 - JWT validation: issuer, audience, lifetime, signing key with stable `kid`, `ClockSkew = 0`.
 - Passwords: PBKDF2 via `IPasswordHasher<T>`; no plaintext storage.
 - Tenant isolation: signed `tenant_id` claim → scoped context → EF query filters → write interceptor.
-- Authorisation: `TenantAdminOnly` policy on destructive project operations.
+- Authorisation: `TenantAdminOnly` policy on destructive project operations and audit history.
 - Input handling: DataAnnotations validation, enum parsing for status, malformed JSON mapped to `400` ProblemDetails.
 - Persistence: EF Core parameterises queries, so search/name values are never concatenated into SQL.
 - Frontend: React escapes rendered text by default; the typed client does not build SQL or HTML.
+
+### 5. Session, concurrency and audit protections
+
+- Refresh tokens are random 256-bit values; only their SHA-256 hashes are stored. A DB dump cannot be replayed as a cookie.
+- Cookies are `HttpOnly`, `SameSite=Strict`, and scoped to `/api/auth`. They are `Secure` for non-loopback HTTPS requests; set `RefreshTokens:ForceSecureCookie = true` in production so cookies stay secure even behind a TLS-terminating proxy.
+- Refresh and logout require `X-Requested-With: SaasTenant.Web`. A cross-site form cannot set a custom header, and CORS does not expose the response to another origin.
+- Rotation is atomic: replaying an old token revokes the whole family, and logout revokes all successors.
+- The access token lives only in browser memory. A 401 triggers one shared refresh request and a single retry; if that fails, local state is cleared.
+- `If-Match` + SQL Server `rowversion` prevent lost updates; stale writes return `409`.
+- Audit events are written with the business transaction and are query-filtered to the current tenant.
 
 ## Run the attack simulation
 
@@ -99,8 +109,7 @@ The script is a **simulation**, not a penetration test. It proves the cheap, com
 - Full WAF / bot management / geo-blocking at the edge.
 - TLS termination, certificate rotation and HSTS preload are deployment concerns.
 - SSO/SAML/OIDC federation and device-bound sessions.
-- Refresh-token rotation and CSRF protection for cookie-based sessions.
-- Per-tenant encryption keys, audit log, and dedicated-database escape hatch.
+- Per-tenant encryption keys and dedicated-database escape hatch.
 - Distributed rate limiting across multiple API instances (current limiter is in-process).
 
 These are documented follow-ups, not hidden gaps.

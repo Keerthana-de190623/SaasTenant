@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SaasTenant.Api.Auth;
 using SaasTenant.Api.Dtos;
+using SaasTenant.Api.Options;
 using SaasTenant.Api.Validation;
 using SaasTenant.Domain.Entities;
 using SaasTenant.Domain.Interfaces;
@@ -28,6 +30,16 @@ public static class AuthEndpoints
             .RequireRateLimiting("auth")
             .WithName("Login");
 
+        group.MapPost("/refresh", Refresh)
+            .AllowAnonymous()
+            .RequireRateLimiting("auth")
+            .WithName("RefreshToken");
+
+        group.MapPost("/logout", Logout)
+            .AllowAnonymous()
+            .RequireRateLimiting("auth")
+            .WithName("Logout");
+
         group.MapGet("/me", Me)
             .RequireAuthorization()
             .WithName("GetCurrentUser");
@@ -36,11 +48,14 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> Register(
+        HttpContext http,
         RegisterRequest request,
         AppDbContext db,
         ITenantContext tenantContext,
         IPasswordService passwords,
         ITokenService tokens,
+        IRefreshTokenService refreshTokens,
+        IOptions<RefreshTokenOptions> refreshOptions,
         CancellationToken ct)
     {
         var validationErrors = RequestValidation.Validate(request);
@@ -50,6 +65,7 @@ public static class AuthEndpoints
         var email = request.Email.Trim();
         var normalizedEmail = email.ToUpperInvariant();
         var slug = request.Slug.Trim().ToLowerInvariant();
+        var ip = http.Connection.RemoteIpAddress?.ToString();
 
         // SQL Server uses a retrying execution strategy, so the manual
         // transaction must be executed through that strategy.
@@ -105,9 +121,14 @@ public static class AuthEndpoints
                 };
                 db.Users.Add(user);
                 await db.SaveChangesAsync(ct);
+
+                // Stored only as a hash and committed atomically with the account.
+                var issued = await refreshTokens.IssueAsync(user, ip, ct);
                 await transaction.CommitAsync(ct);
 
                 var (token, expiresAt) = tokens.Create(user, tenant);
+                RefreshTokenCookie.Append(http.Response, http.Request, refreshOptions.Value, issued.Token, issued.ExpiresAt);
+
                 return Results.Created("/api/auth/me", new AuthResponse(
                     token,
                     expiresAt,
@@ -134,11 +155,14 @@ public static class AuthEndpoints
         (sql.Number == 2601 || sql.Number == 2627);
 
     private static async Task<IResult> Login(
+        HttpContext http,
         LoginRequest request,
         AppDbContext db,
         ITenantContext tenantContext,
         IPasswordService passwords,
         ITokenService tokens,
+        IRefreshTokenService refreshTokens,
+        IOptions<RefreshTokenOptions> refreshOptions,
         CancellationToken ct)
     {
         var validationErrors = RequestValidation.Validate(request);
@@ -162,7 +186,10 @@ public static class AuthEndpoints
             return Results.Forbid();
 
         tenantContext.SetTenant(user.TenantId);
+        var issued = await refreshTokens.IssueAsync(user, http.Connection.RemoteIpAddress?.ToString(), ct);
         var (token, expiresAt) = tokens.Create(user, tenant);
+
+        RefreshTokenCookie.Append(http.Response, http.Request, refreshOptions.Value, issued.Token, issued.ExpiresAt);
 
         return Results.Ok(new AuthResponse(
             token,
@@ -171,12 +198,69 @@ public static class AuthEndpoints
             new UserDto(user.Id, user.TenantId, user.Email, user.DisplayName, user.IsTenantAdmin)));
     }
 
+    private static async Task<IResult> Refresh(
+        HttpContext http,
+        IRefreshTokenService refreshTokens,
+        ITokenService tokens,
+        ITenantContext tenantContext,
+        IOptions<RefreshTokenOptions> refreshOptions,
+        CancellationToken ct)
+    {
+        var options = refreshOptions.Value;
+        if (!RefreshTokenCookie.HasCsrfHeader(http.Request, options))
+            return Results.Forbid();
+
+        var rawToken = RefreshTokenCookie.Read(http.Request, options);
+        if (string.IsNullOrWhiteSpace(rawToken))
+            return Results.Unauthorized();
+
+        var result = await refreshTokens.RotateAsync(rawToken, http.Connection.RemoteIpAddress?.ToString(), ct);
+        if (result is null)
+        {
+            RefreshTokenCookie.Delete(http.Response, http.Request, options);
+            return Results.Unauthorized();
+        }
+
+        tenantContext.SetTenant(result.Tenant.Id);
+        RefreshTokenCookie.Append(http.Response, http.Request, options, result.Token, result.ExpiresAt);
+
+        var (token, expiresAt) = tokens.Create(result.User, result.Tenant);
+        return Results.Ok(new AuthResponse(
+            token,
+            expiresAt,
+            new TenantDto(result.Tenant.Id, result.Tenant.Name, result.Tenant.Slug),
+            new UserDto(
+                result.User.Id,
+                result.User.TenantId,
+                result.User.Email,
+                result.User.DisplayName,
+                result.User.IsTenantAdmin)));
+    }
+
+    private static async Task<IResult> Logout(
+        HttpContext http,
+        IRefreshTokenService refreshTokens,
+        IOptions<RefreshTokenOptions> refreshOptions,
+        CancellationToken ct)
+    {
+        var options = refreshOptions.Value;
+        if (!RefreshTokenCookie.HasCsrfHeader(http.Request, options))
+            return Results.Forbid();
+
+        var rawToken = RefreshTokenCookie.Read(http.Request, options);
+        if (!string.IsNullOrWhiteSpace(rawToken))
+            await refreshTokens.RevokeAsync(rawToken, ct);
+
+        RefreshTokenCookie.Delete(http.Response, http.Request, options);
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> Me(
         HttpContext http,
         AppDbContext db,
         CancellationToken ct)
     {
-        var subject = http.User.FindFirst("sub")?.Value;
+        var subject = http.User.FindFirst(Claims.Subject)?.Value;
         if (!Guid.TryParse(subject, out var userId))
             return Results.Unauthorized();
 
