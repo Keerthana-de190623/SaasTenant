@@ -24,6 +24,8 @@ describe('security api', () => {
         expected: 401,
         passed: true,
         detail: 'Rejected by JWT validation.',
+        observedLabel: '401',
+        expectedLabel: '401',
       }],
       rateLimitResponses: 45,
       executedAtUtc: '2026-11-28T12:00:00.000Z',

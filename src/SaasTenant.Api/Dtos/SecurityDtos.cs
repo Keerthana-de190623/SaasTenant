@@ -5,7 +5,9 @@ public sealed record SecurityProbeResult(
     int Status,
     int Expected,
     bool Passed,
-    string Detail);
+    string Detail,
+    string ObservedLabel,
+    string ExpectedLabel);
 
 public sealed record SecuritySimulationResult(
     IReadOnlyList<SecurityProbeResult> Probes,

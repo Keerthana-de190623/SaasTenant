@@ -55,6 +55,8 @@ export type SecurityProbeResult = {
   expected: number
   passed: boolean
   detail: string
+  observedLabel: string
+  expectedLabel: string
 }
 
 export type SecuritySimulationResult = {

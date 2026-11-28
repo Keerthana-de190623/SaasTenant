@@ -90,7 +90,7 @@ dotnet test SaasTenant.slnx
 cd web && npm test
 ```
 
-The Vite dev server runs at `http://localhost:5173` and proxies `/api` to the API's HTTPS port. API docs are available at `https://localhost:7284/scalar`.
+The Vite dev server runs at `http://localhost:5173` and proxies `/api` to the API's HTTPS port. If that port is occupied, use `npm run dev -- --port 5174`; both origins are allowed by the default CORS config. API docs are available at `https://localhost:7284/scalar`.
 
 ### Live demo and security walkthrough
 
@@ -150,7 +150,7 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 | `npm test` (web) | 10 passed, 0 failed |
 | Live two-tenant API check | passed (cross-tenant read/update/delete → `404`) |
 | Live terminal attack simulation | 8/8 probes passed plus rate-limit `429`s |
-| Live dashboard simulation endpoint | 9/9 probes passed; anonymous call → `401` |
+| Live dashboard simulation endpoint | 9/9 probes passed twice back-to-back; anonymous call → `401` |
 | Dashboard `/security` route | `200`, admin-only link, endpoint in OpenAPI |
 | Live refresh/CSRF/audit check | `200` refresh, `200` audit list, `403` without CSRF header |
 | Live concurrency probe | first update `200`, stale update `409`, stale delete `409` |

@@ -88,6 +88,8 @@ Sign in as a tenant admin and open **Security** in the dashboard (`/security`). 
 
 The endpoint is `TenantAdmin`-only so anonymous users cannot consume the auth rate-limit budget. It self-calls the API through the named `SecuritySimulation` HttpClient, whose base URL comes from `SecuritySimulation:BaseUrl` (default `http://localhost:5135`). Keep the API's HTTP port running for the dashboard probe. Browser `fetch` cannot send `TRACE`, so running the probes server-side also avoids browser restrictions hiding real firewall behavior.
 
+The malformed-body probe targets an authenticated `/api/projects` request, not `/api/auth/login`. The final rate-limit probe deliberately saturates the auth limiter, so testing malformed JSON on a login request would return `429` on a repeat run and produce a false negative.
+
 The final probe sends 105 invalid logins from the API server's IP. Login/refresh from that machine may return `429` for about a minute; the page warns before the run.
 
 ### From the terminal

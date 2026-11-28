@@ -44,10 +44,12 @@ public static class SecurityEndpoints
         var authorization = http.Request.Headers["Authorization"].ToString();
         var probes = new List<SecurityProbeResult>();
 
-        var malformed = await SendAsync(client, HttpMethod.Post, "/api/auth/login", null,
+        // Use an authenticated tenant endpoint here. The auth limiter is intentionally
+        // saturated by the final probe, so a malformed login would return 429 on a repeat run.
+        var malformed = await SendAsync(client, HttpMethod.Post, "/api/projects", authorization,
             "{ this is not json", ct);
         Add(probes, "Malformed JSON body", malformed.Status, 400, malformed.Status == 400,
-            "Invalid JSON must produce ProblemDetails, not a 500.");
+            "Invalid JSON on a tenant endpoint must produce ProblemDetails, not a 500.");
 
         var traversal = await SendAsync(client, HttpMethod.Get,
             "/api/projects/%2E%2E%2Fetc%2Fpasswd", authorization, null, ct);
@@ -106,7 +108,9 @@ public static class SecurityEndpoints
                 rateLimited++;
         }
         Add(probes, "Auth rate-limit burst", rateLimited, 1, rateLimited > 0,
-            $"{rateLimited} of 105 login attempts returned 429.");
+            $"{rateLimited} of 105 login attempts returned 429.",
+            observedLabel: $"{rateLimited} × 429",
+            expectedLabel: "≥1 × 429");
 
         return Results.Ok(new SecuritySimulationResult(probes, rateLimited, DateTimeOffset.UtcNow));
     }
@@ -152,7 +156,16 @@ public static class SecurityEndpoints
         int status,
         int expected,
         bool passed,
-        string detail) => probes.Add(new SecurityProbeResult(name, status, expected, passed, detail));
+        string detail,
+        string? observedLabel = null,
+        string? expectedLabel = null) => probes.Add(new SecurityProbeResult(
+            name,
+            status,
+            expected,
+            passed,
+            detail,
+            observedLabel ?? status.ToString(),
+            expectedLabel ?? expected.ToString()));
 
     private sealed record ProbeResponse(int Status, string Body, HttpResponseHeaders Headers);
 }

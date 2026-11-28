@@ -97,8 +97,8 @@ export function SecurityPage() {
                         {probe.passed ? 'PASS' : 'CHECK'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-700">{probe.status}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-500">{probe.expected}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-700">{probe.observedLabel}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-500">{probe.expectedLabel}</td>
                     <td className="px-4 py-3 text-slate-500">{probe.detail}</td>
                   </tr>
                 ))}
