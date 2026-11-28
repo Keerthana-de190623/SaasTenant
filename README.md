@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="web/public/saastenant-logo.svg" alt="SaasTenant — Owned by Keerthana Devi" width="560" />
+</div>
+
 # SaasTenant — Multi-Tenant SaaS Foundation
 
 A compact, production-shaped multi-tenant SaaS starter built with **.NET 10 / ASP.NET Core Minimal APIs**, **EF Core 10 + SQL Server**, and a **React 19 + TypeScript (Vite)** dashboard.
@@ -85,11 +89,22 @@ cd web && npm test
 
 The Vite dev server runs at `http://localhost:5173` and proxies `/api` to the API's HTTPS port. API docs are available at `https://localhost:7284/scalar`.
 
+### Live demo and security walkthrough
+
+- [`docs/demo.md`](docs/demo.md) — two-tenant live demo, accounts, and why the design is competitive in 2026.
+- [`docs/security.md`](docs/security.md) — firewall, headers, rate limits, and the attack simulation script.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\seed-demo.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\attack-simulation.ps1
+```
+
 ### Configuration
 
 - `ConnectionStrings:Default` — SQL Server connection string (LocalDB by default).
 - `Jwt:Issuer`, `Jwt:Audience`, `Jwt:SigningKey`, `Jwt:AccessTokenMinutes`.
 - `Cors:AllowedOrigins` — frontend origin(s).
+- `Firewall:MaxRequestBodySizeBytes`, `Firewall:DeniedIpRanges`, `Firewall:AllowedIpRanges` — request firewall settings.
 
 Override secrets locally with .NET user-secrets instead of editing `appsettings.json`:
 
@@ -121,10 +136,11 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 | Check | Result |
 |---|---|
 | `dotnet build SaasTenant.slnx` | 0 warnings, 0 errors |
-| `dotnet test SaasTenant.slnx` | 9 passed, 0 failed |
+| `dotnet test SaasTenant.slnx` | 19 passed, 0 failed |
 | `npm run build` (web) | passed |
 | `npm test` (web) | 7 passed, 0 failed |
 | Live two-tenant API check | 16/16 checks passed (cross-tenant read/update/delete → `404`) |
+| Live attack simulation | 8/8 probes passed plus 23 rate-limit `429`s |
 | Vite `/api` proxy → HTTPS API | GET + POST verified |
 
 ## Resume highlights

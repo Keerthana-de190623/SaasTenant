@@ -14,6 +14,7 @@ public static class ProjectEndpoints
     {
         var group = routes.MapGroup("/api/projects")
             .RequireAuthorization()
+            .RequireRateLimiting("api")
             .WithTags("Projects");
 
         group.MapGet("/", List).WithName("ListProjects");

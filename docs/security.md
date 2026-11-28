@@ -1,0 +1,106 @@
+# Security hardening and attack simulation
+
+> No application is "unhackable". This document describes a practical, testable baseline for an MVP and is honest about what is deliberately out of scope.
+
+## Controls in the API pipeline
+
+Pipeline order in `Program.cs`:
+
+```text
+SecurityHeadersMiddleware
+ExceptionHandler / StatusCodePages
+FirewallMiddleware
+Routing → CORS → Authentication → Authorization → RateLimiter → TenantResolution → Endpoint
+```
+
+### 1. Request firewall (`FirewallMiddleware`)
+
+Configured by the `Firewall` section of `appsettings.json`:
+
+```json
+"Firewall": {
+  "MaxRequestBodySizeBytes": 1048576,
+  "DeniedIpRanges": [],
+  "AllowedIpRanges": []
+}
+```
+
+It rejects, with RFC 7807 responses:
+
+| Check | Result | Attack reduced |
+|---|---|---|
+| IP in `DeniedIpRanges` | `403` | Known hostile client |
+| IP not in `AllowedIpRanges` (when configured) | `403` | Unapproved networks |
+| `..`, encoded `%2e%2e`, `\`, null/control chars in raw target | `400` | Path traversal / file probing |
+| Method outside `GET/POST/PUT/DELETE/PATCH/OPTIONS/HEAD` | `405` | `TRACE`/`CONNECT` probing |
+| `Content-Length` over limit | `413` | Payload floods |
+| Chunked body over limit while streaming | `413` | Bypassing `Content-Length` checks |
+
+Deny always wins over allow. `RemoteIpAddress` is used directly; `X-Forwarded-For` is intentionally **not** trusted because nothing in this MVP validates a trusted proxy chain. Put a real reverse proxy in front of production and configure forwarded headers there.
+
+### 2. Security headers (`SecurityHeadersMiddleware`)
+
+Every response, including error responses, gets:
+
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Referrer-Policy: no-referrer`
+- `Permissions-Policy` disabling camera/microphone/geolocation
+- `Cross-Origin-Opener-Policy: same-origin`
+- `Cross-Origin-Resource-Policy: same-origin`
+- `Content-Security-Policy` with `frame-ancestors 'none'` and `object-src 'none'`
+- `Strict-Transport-Security` in Production only
+
+### 3. Rate limiting
+
+Two fixed-window policies are registered:
+
+- `auth`: 100 requests/minute on register/login (`auth` policy).
+- `api`: 300 requests/minute per client IP on authenticated API groups.
+
+Rejections are `429` ProblemDetails, not bare status codes.
+
+### 4. Existing application-layer protections
+
+- JWT validation: issuer, audience, lifetime, signing key with stable `kid`, `ClockSkew = 0`.
+- Passwords: PBKDF2 via `IPasswordHasher<T>`; no plaintext storage.
+- Tenant isolation: signed `tenant_id` claim → scoped context → EF query filters → write interceptor.
+- Authorisation: `TenantAdminOnly` policy on destructive project operations.
+- Input handling: DataAnnotations validation, enum parsing for status, malformed JSON mapped to `400` ProblemDetails.
+- Persistence: EF Core parameterises queries, so search/name values are never concatenated into SQL.
+- Frontend: React escapes rendered text by default; the typed client does not build SQL or HTML.
+
+## Run the attack simulation
+
+With the API running:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\attack-simulation.ps1
+```
+
+It exercises: malformed JSON, encoded path traversal, unexpected method, oversized body, forged JWT, SQL-injection-shaped search, XSS-shaped search, security headers, and a 120-request login burst to trigger `429`. Example output:
+
+```text
+[PASS] Malformed JSON body                   -> 400 (expected 400)
+[PASS] Encoded path traversal                 -> 400 (expected 400)
+[PASS] Unexpected HTTP method                 -> 405 (expected 405)
+[PASS] Oversized request body                 -> 413 (expected 413)
+[PASS] Forged JWT                             -> 401 (expected 401)
+[PASS] SQL injection in search                -> 200 (expected 200)
+         totalCount for injection string = 0 (expect 0)
+[PASS] XSS payload in search                  -> 200 (expected 200)
+         raw <script> present in response = False (expect False)
+```
+
+The script is a **simulation**, not a penetration test. It proves the cheap, common controls behave as designed.
+
+## Deliberately out of scope for this MVP
+
+- Full WAF / bot management / geo-blocking at the edge.
+- TLS termination, certificate rotation and HSTS preload are deployment concerns.
+- SSO/SAML/OIDC federation and device-bound sessions.
+- Refresh-token rotation and CSRF protection for cookie-based sessions.
+- Per-tenant encryption keys, audit log, and dedicated-database escape hatch.
+- Distributed rate limiting across multiple API instances (current limiter is in-process).
+
+These are documented follow-ups, not hidden gaps.

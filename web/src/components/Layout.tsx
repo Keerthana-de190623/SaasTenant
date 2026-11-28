@@ -15,9 +15,7 @@ export function Layout() {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
-              ST
-            </span>
+            <img src="/saastenant-mark.svg" alt="" className="h-10 w-10" />
             <div>
               <p className="text-sm font-semibold text-slate-900">SaasTenant</p>
               <p className="text-xs text-slate-500">{auth?.tenant.name ?? 'Workspace'}</p>

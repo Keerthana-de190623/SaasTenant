@@ -11,8 +11,14 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
+// Security headers are set first so they are present on error responses too.
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+
+// Cheap rejects happen before routing/auth/database work.
+app.UseMiddleware<FirewallMiddleware>();
+
 app.UseRouting();
 app.UseCors("Web");
 app.UseAuthentication();

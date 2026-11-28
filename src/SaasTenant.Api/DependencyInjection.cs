@@ -1,9 +1,11 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SaasTenant.Api.Auth;
+using SaasTenant.Api.Middleware;
 using SaasTenant.Api.Options;
 
 namespace SaasTenant.Api;
@@ -14,10 +16,14 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        // Handles malformed JSON in the real Kestrel pipeline before the
+        // generic exception handler can turn it into a 500.
+        services.AddExceptionHandler<BadRequestExceptionHandler>();
         services.AddProblemDetails();
         services.AddOpenApi();
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.Configure<FirewallOptions>(configuration.GetSection(FirewallOptions.SectionName));
 
         services.AddScoped<IPasswordService, PasswordService>();
         services.AddScoped<ITokenService, TokenService>();
@@ -63,12 +69,37 @@ public static class DependencyInjection
                 .AllowAnyMethod()));
 
         services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = async (context, token) =>
+            {
+                context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                await Results.Problem(
+                    title: "Too many requests",
+                    detail: "Slow down and retry shortly.",
+                    statusCode: StatusCodes.Status429TooManyRequests,
+                    type: "https://tools.ietf.org/html/rfc9110#section-15.5.15")
+                    .ExecuteAsync(context.HttpContext);
+            };
+
             options.AddFixedWindowLimiter("auth", limiter =>
             {
                 limiter.PermitLimit = 100;
                 limiter.Window = TimeSpan.FromMinutes(1);
                 limiter.QueueLimit = 0;
-            }));
+            });
+
+            // Broad per-client ceiling for all authenticated API traffic.
+            options.AddPolicy("api", context =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 300,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+        });
 
         return services;
     }

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SaasTenant.Api.Auth;
 using SaasTenant.Api.Dtos;
@@ -13,7 +14,9 @@ public static class AuthEndpoints
 {
     public static RouteGroupBuilder MapAuthEndpoints(this IEndpointRouteBuilder routes)
     {
-        var group = routes.MapGroup("/api/auth").WithTags("Auth");
+        var group = routes.MapGroup("/api/auth")
+            .WithTags("Auth")
+            .RequireRateLimiting("api");
 
         group.MapPost("/register", Register)
             .AllowAnonymous()
@@ -73,43 +76,62 @@ public static class AuthEndpoints
 
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
-            var tenant = new Tenant
+            try
             {
-                Id = Guid.NewGuid(),
-                Name = request.TenantName.Trim(),
-                Slug = slug
-            };
-            db.Tenants.Add(tenant);
-            await db.SaveChangesAsync(ct);
+                var tenant = new Tenant
+                {
+                    Id = Guid.NewGuid(),
+                    Name = request.TenantName.Trim(),
+                    Slug = slug
+                };
+                db.Tenants.Add(tenant);
+                await db.SaveChangesAsync(ct);
 
-            // Elevate the request scope to the newly created tenant so the filtered
-            // user insert and the interceptor both see the right tenant id.
-            tenantContext.SetTenant(tenant.Id);
+                // Elevate the request scope to the newly created tenant so the filtered
+                // user insert and the interceptor both see the right tenant id.
+                tenantContext.SetTenant(tenant.Id);
 
-            var user = new ApplicationUser
+                var user = new ApplicationUser
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = tenant.Id,
+                    Email = email,
+                    NormalizedEmail = normalizedEmail,
+                    PasswordHash = passwords.Hash(request.Password),
+                    DisplayName = string.IsNullOrWhiteSpace(request.DisplayName)
+                        ? email.Split('@')[0]
+                        : request.DisplayName.Trim(),
+                    IsTenantAdmin = true
+                };
+                db.Users.Add(user);
+                await db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+
+                var (token, expiresAt) = tokens.Create(user, tenant);
+                return Results.Created("/api/auth/me", new AuthResponse(
+                    token,
+                    expiresAt,
+                    new TenantDto(tenant.Id, tenant.Name, tenant.Slug),
+                    new UserDto(user.Id, user.TenantId, user.Email, user.DisplayName, user.IsTenantAdmin)));
+            }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
             {
-                Id = Guid.NewGuid(),
-                TenantId = tenant.Id,
-                Email = email,
-                NormalizedEmail = normalizedEmail,
-                PasswordHash = passwords.Hash(request.Password),
-                DisplayName = string.IsNullOrWhiteSpace(request.DisplayName)
-                    ? email.Split('@')[0]
-                    : request.DisplayName.Trim(),
-                IsTenantAdmin = true
-            };
-            db.Users.Add(user);
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-
-            var (token, expiresAt) = tokens.Create(user, tenant);
-            return Results.Created("/api/auth/me", new AuthResponse(
-                token,
-                expiresAt,
-                new TenantDto(tenant.Id, tenant.Name, tenant.Slug),
-                new UserDto(user.Id, user.TenantId, user.Email, user.DisplayName, user.IsTenantAdmin)));
+                // Two requests can pass the checks above concurrently; the unique
+                // indexes are the final arbiter. Translate their violation into a
+                // clean 409 instead of an unhandled 500.
+                await transaction.RollbackAsync(ct);
+                return Results.Conflict(new ProblemDetails
+                {
+                    Title = "Tenant slug or email is already in use",
+                    Status = StatusCodes.Status409Conflict
+                });
+            }
         });
     }
+
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqlException sql &&
+        (sql.Number == 2601 || sql.Number == 2627);
 
     private static async Task<IResult> Login(
         LoginRequest request,

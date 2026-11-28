@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using SaasTenant.Api.Auth;
 using SaasTenant.Api.Dtos;
@@ -165,6 +168,38 @@ public sealed class TenantIsolationTests : IClassFixture<ApiFactory>
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await adminClient.DeleteAsync($"/api/projects/{project.Id}"))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
+    public async Task Malformed_Json_Returns_400_ProblemDetails()
+    {
+        var client = _factory.CreateClient();
+
+        var response = await client.PostAsync("/api/auth/login",
+            new StringContent("{ this is not json", Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>();
+        problem!.Status.Should().Be(StatusCodes.Status400BadRequest);
+        problem.Title.Should().Be("Bad Request");
+    }
+
+    [Fact]
+    public async Task Concurrent_Registration_With_Same_Slug_Returns_One_201_And_One_409()
+    {
+        var suffix = Unique();
+        var slug = $"race-{suffix}";
+        using var clientA = _factory.CreateClient();
+        using var clientB = _factory.CreateClient();
+
+        var taskA = clientA.PostAsJsonAsync("/api/auth/register",
+            RegisterRequest($"Race A {suffix}", slug, $"race-a-{suffix}@example.test"));
+        var taskB = clientB.PostAsJsonAsync("/api/auth/register",
+            RegisterRequest($"Race B {suffix}", slug, $"race-b-{suffix}@example.test"));
+        var responses = await Task.WhenAll(taskA, taskB);
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.Created).Should().Be(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(1);
     }
 
     private async Task AddMemberAsync(Guid tenantId, string email)
