@@ -80,7 +80,7 @@ export function RegisterPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
+    <main className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
         <div className="mb-8">
           <p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">SaasTenant</p>
