@@ -82,6 +82,16 @@ Rejections are `429` ProblemDetails, not bare status codes.
 
 ## Run the attack simulation
 
+### From the dashboard
+
+Sign in as a tenant admin and open **Security** in the dashboard (`/security`). The **Run attack simulation** button calls `POST /api/security/simulate`, which executes the probes server-side through the real HTTP pipeline and returns a report with each probe's observed status, expected status, PASS/CHECK result, and a short explanation. The page also shows the execution time and how many login attempts returned `429`.
+
+The endpoint is `TenantAdmin`-only so anonymous users cannot consume the auth rate-limit budget. It self-calls the API through the named `SecuritySimulation` HttpClient, whose base URL comes from `SecuritySimulation:BaseUrl` (default `http://localhost:5135`). Keep the API's HTTP port running for the dashboard probe. Browser `fetch` cannot send `TRACE`, so running the probes server-side also avoids browser restrictions hiding real firewall behavior.
+
+The final probe sends 105 invalid logins from the API server's IP. Login/refresh from that machine may return `429` for about a minute; the page warns before the run.
+
+### From the terminal
+
 With the API running:
 
 ```powershell

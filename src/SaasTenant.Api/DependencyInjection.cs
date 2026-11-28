@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using SaasTenant.Api.Audit;
 using SaasTenant.Api.Auth;
+using SaasTenant.Api.Endpoints;
 using SaasTenant.Api.Middleware;
 using SaasTenant.Api.Options;
 
@@ -28,6 +29,16 @@ public static class DependencyInjection
         services.Configure<RefreshTokenOptions>(configuration.GetSection(RefreshTokenOptions.SectionName));
 
         services.AddHttpContextAccessor();
+
+        // The dashboard's security page runs probes through the real HTTP
+        // pipeline. Point this at the API's HTTP port for local development.
+        services.AddHttpClient(SecurityEndpoints.SelfClientName, client =>
+        {
+            var baseUrl = configuration["SecuritySimulation:BaseUrl"] ?? "http://localhost:5135";
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(60);
+        });
+
         services.AddScoped<IPasswordService, PasswordService>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IRefreshTokenService, RefreshTokenService>();

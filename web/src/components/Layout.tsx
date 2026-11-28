@@ -30,12 +30,20 @@ export function Layout() {
               Projects
             </NavLink>
             {auth?.user.isTenantAdmin && (
-              <NavLink
-                to="/audit"
-                className={({ isActive }) => isActive ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'}
-              >
-                Audit log
-              </NavLink>
+              <>
+                <NavLink
+                  to="/audit"
+                  className={({ isActive }) => isActive ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'}
+                >
+                  Audit log
+                </NavLink>
+                <NavLink
+                  to="/security"
+                  className={({ isActive }) => isActive ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'}
+                >
+                  Security
+                </NavLink>
+              </>
             )}
           </nav>
           <div className="flex items-center gap-4">

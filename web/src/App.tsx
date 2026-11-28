@@ -8,6 +8,7 @@ import { RegisterPage } from './features/auth/RegisterPage'
 import { RequireAuth } from './features/auth/RequireAuth'
 import { AuditPage } from './features/audit/AuditPage'
 import { ProjectsPage } from './features/projects/ProjectsPage'
+import { SecurityPage } from './features/security/SecurityPage'
 
 export function App() {
   return (
@@ -21,6 +22,7 @@ export function App() {
               <Route element={<Layout />}>
                 <Route path="/" element={<ProjectsPage />} />
                 <Route path="/audit" element={<AuditPage />} />
+                <Route path="/security" element={<SecurityPage />} />
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

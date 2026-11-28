@@ -28,6 +28,7 @@ Organizations self-register, receive an isolated workspace, and manage tenant-sc
 - Tenant-scoped audit trail written in the same transaction as project changes.
 - Defense-in-depth tenant isolation (see below).
 - RFC 7807 `ProblemDetails` errors, CORS, rate limiting on auth endpoints, OpenAPI/Scalar docs.
+- Admin-only Security dashboard that runs repeatable attack probes through the real API pipeline and shows PASS/CHECK results.
 - React dashboard with protected routes and a typed API client.
 
 ## How tenant isolation works
@@ -94,7 +95,7 @@ The Vite dev server runs at `http://localhost:5173` and proxies `/api` to the AP
 ### Live demo and security walkthrough
 
 - [`docs/demo.md`](docs/demo.md) — two-tenant live demo, accounts, and why the design is competitive in 2026.
-- [`docs/security.md`](docs/security.md) — firewall, headers, rate limits, and the attack simulation script.
+- [`docs/security.md`](docs/security.md) — firewall, headers, rate limits, the Security dashboard page, and the attack simulation script.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\seed-demo.ps1
@@ -108,6 +109,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\attack-simulation.ps1
 - `RefreshTokens:CookieName`, `RefreshTokens:Days`, `RefreshTokens:ForceSecureCookie`, `RefreshTokens:CsrfHeaderName/Value` — session cookie settings. Set `ForceSecureCookie` to `true` behind TLS in production.
 - `Cors:AllowedOrigins` — frontend origin(s).
 - `Firewall:MaxRequestBodySizeBytes`, `Firewall:DeniedIpRanges`, `Firewall:AllowedIpRanges` — request firewall settings.
+- `SecuritySimulation:BaseUrl` — API address used by the dashboard's server-side attack probes (default `http://localhost:5135`).
 
 Override secrets locally with .NET user-secrets instead of editing `appsettings.json`:
 
@@ -131,6 +133,7 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 | PUT | `/api/projects/{id}` | Bearer + `If-Match` | Update project; stale version → `409` |
 | DELETE | `/api/projects/{id}` | Bearer + TenantAdmin + `If-Match` | Delete project; stale version → `409` |
 | GET | `/api/audit?page=1&pageSize=50` | Bearer + TenantAdmin | Tenant-scoped audit trail |
+| POST | `/api/security/simulate` | Bearer + TenantAdmin | Run fixed attack probes and return a PASS/CHECK report |
 | GET | `/health` | anonymous | Health check |
 
 ## Verification of isolation
@@ -144,9 +147,11 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 | `dotnet build SaasTenant.slnx` | 0 warnings, 0 errors |
 | `dotnet test SaasTenant.slnx` | 23 passed, 0 failed |
 | `npm run build` (web) | passed |
-| `npm test` (web) | 9 passed, 0 failed |
+| `npm test` (web) | 10 passed, 0 failed |
 | Live two-tenant API check | passed (cross-tenant read/update/delete → `404`) |
-| Live attack simulation | 8/8 probes passed plus rate-limit `429`s |
+| Live terminal attack simulation | 8/8 probes passed plus rate-limit `429`s |
+| Live dashboard simulation endpoint | 9/9 probes passed; anonymous call → `401` |
+| Dashboard `/security` route | `200`, admin-only link, endpoint in OpenAPI |
 | Live refresh/CSRF/audit check | `200` refresh, `200` audit list, `403` without CSRF header |
 | Live concurrency probe | first update `200`, stale update `409`, stale delete `409` |
 | Vite `/api` proxy → HTTPS API | GET + POST verified |
@@ -160,6 +165,7 @@ dotnet user-secrets set "Jwt:SigningKey" "<a-long-random-value>" --project src/S
 - Implemented rotating httpOnly refresh sessions with hash-only storage, family reuse detection, CSRF protection, and server-side logout.
 - Added SQL Server `rowversion` optimistic concurrency with `If-Match`/ETag and `409` conflict handling.
 - Built a tenant-scoped audit trail committed atomically with project writes and exposed only to tenant admins.
+- Added an admin-only security dashboard and API endpoint that run repeatable attack probes through the real HTTP pipeline, with rate-limit-safe server-side execution.
 - Wrote xUnit integration tests against real SQL Server proving tenant isolation, refresh reuse detection, concurrency conflicts, and audit isolation, plus Vitest tests for in-memory tokens and refresh-on-401.
 - Managed EF Core Code First migrations and GitHub Actions CI.
 

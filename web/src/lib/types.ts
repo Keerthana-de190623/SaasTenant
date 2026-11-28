@@ -49,6 +49,20 @@ export type AuditLog = {
   createdAtUtc: string
 }
 
+export type SecurityProbeResult = {
+  name: string
+  status: number
+  expected: number
+  passed: boolean
+  detail: string
+}
+
+export type SecuritySimulationResult = {
+  probes: SecurityProbeResult[]
+  rateLimitResponses: number
+  executedAtUtc: string
+}
+
 export type PagedResult<T> = {
   items: T[]
   page: number
