@@ -8,6 +8,14 @@ A compact, production-shaped multi-tenant SaaS starter built with **.NET 10 / AS
 
 Organizations self-register, receive an isolated workspace, and manage tenant-scoped `Project` records. The sample entity exists to make data isolation demonstrable: Tenant A can never read or modify Tenant B's data, even though both tenants share the same database and tables.
 
+## Live links
+
+- **GitHub:** https://github.com/Keerthana-de190623/SaasTenant
+- **Frontend (Vercel):** https://saastenant.vercel.app
+- **API docs (local):** https://localhost:7284/scalar
+
+> The Vercel deployment hosts the React dashboard. The .NET API and SQL Server are not hosted there; see [`docs/deployment.md`](docs/deployment.md) for what is needed to make the deployed UI fully functional.
+
 ## Tech stack
 
 | Layer | Technology |
