@@ -96,6 +96,7 @@ The Vite dev server runs at `http://localhost:5173` and proxies `/api` to the AP
 
 - [`docs/demo.md`](docs/demo.md) — two-tenant live demo, accounts, and why the design is competitive in 2026.
 - [`docs/security.md`](docs/security.md) — firewall, headers, rate limits, the Security dashboard page, and the attack simulation script.
+- [`docs/deployment.md`](docs/deployment.md) — Vercel frontend deployment and what is needed to host the .NET API.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\seed-demo.ps1
@@ -110,6 +111,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\attack-simulation.ps1
 - `Cors:AllowedOrigins` — frontend origin(s).
 - `Firewall:MaxRequestBodySizeBytes`, `Firewall:DeniedIpRanges`, `Firewall:AllowedIpRanges` — request firewall settings.
 - `SecuritySimulation:BaseUrl` — API address used by the dashboard's server-side attack probes (default `http://localhost:5135`).
+- `VITE_API_URL` — frontend build-time API base URL. Locally it defaults to the Vite `/api` proxy; on Vercel set it to the hosted API URL.
 
 Override secrets locally with .NET user-secrets instead of editing `appsettings.json`:
 
